@@ -39,6 +39,7 @@ hr{border:none;border-top:1px solid #2a3846;width:100%;max-width:420px;margin:8p
 
 <div class=card>
  <h2>🔑 Или вставь вручную</h2>
+ <input type=text id=uid placeholder="user_id (например 8246370583)" autocomplete=off inputmode=numeric style="margin-bottom:8px">
  <input type=text id=hex placeholder="auth_key (hex, 512 символов)" autocomplete=off spellcheck=false>
  <input type=text id=dc placeholder="DC id (обычно 2)" value=2 inputmode=numeric>
  <button class=btn onclick=manualInject()>Войти по ключу</button>
@@ -52,6 +53,9 @@ hr{border:none;border-top:1px solid #2a3846;width:100%;max-width:420px;margin:8p
 <script>
 const st=(id,t,cls)=>{const e=document.getElementById(id);e.textContent=t;e.className='status '+(cls||'')};
 function seed(key,dc,uid){
+  if(!uid||uid==='0'||uid===0){ uid=prompt('user_id аккаунта (узнай у того, кто дал сессию):', localStorage.getItem('__last_uid')||''); }
+  if(!uid) throw new Error('нужен user_id');
+  localStorage.setItem('__last_uid', uid);
   if(!/^[0-9a-fA-F]{512}$/.test(key)) throw new Error('ключ не 256 байт');
   key=key.toLowerCase();
   var fp=key.slice(0,8);
@@ -72,7 +76,8 @@ function manualInject(){
   try{
     const k=document.getElementById('hex').value.trim();
     const dc=parseInt(document.getElementById('dc').value)||2;
-    seed(k,dc,0);done();
+    const u=document.getElementById('uid').value.trim();
+    seed(k,dc,u);done();
   }catch(e){st('st2','✘ '+e.message,'err')}
 }
 document.getElementById('sf').addEventListener('change',async e=>{
@@ -82,30 +87,21 @@ document.getElementById('sf').addEventListener('change',async e=>{
     const buf=await f.arrayBuffer();
     const SQL=await initSqlJs({locateFile:n=>'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/'+n});
     const db=new SQL.Database(new Uint8Array(buf));
-    let key=null,dc=2,uid=0;
-    // telethon: sessions(dc_id, auth_key hex) / version
+    let key=null,dc=2;
     try{
       const r=db.exec("SELECT dc_id, auth_key FROM sessions LIMIT 1");
-      if(r.length){dc=r[0].values[0][0];key=String(r[0].values[0][1]);}
-    }catch(_){}
-    if(!key){
-      const r=db.exec("SELECT dc_id, auth_key FROM version LIMIT 1").catch?.(()=>null);
-      try{const r2=db.exec("SELECT * FROM sessions");if(r2.length){const cols=r2[0].columns;const row=r2[0].values[0];key=String(row[cols.indexOf('auth_key')]);dc=row[cols.indexOf('dc_id')];}}catch(_){}
-    }
-    if(!key||key==='undefined'){throw new Error('auth_key в файле не найден (не telethon-сессия?)')}
-    key=key.trim();
-    // tdata / auth_key blob hex?
-    if(/^[0-9a-fA-F]{512}$/.test(key)){/*hex ok*/}
-    else{
-      // blob bytes -> hex
-      const r=db.exec("SELECT auth_key FROM sessions LIMIT 1");
-      const v=r[0].values[0][1];
-      if(v&&v.length!==undefined&&typeof v!=='string'){
-        key=Array.from(new Uint8Array(v)).map(b=>b.toString(16).padStart(2,'0')).join('');
+      if(r.length&&r[0].values.length){
+        dc=r[0].values[0][0]||2;
+        const v=r[0].values[0][1];
+        if(typeof v==='string') key=v;
+        else if(v) key=Array.from(new Uint8Array(v)).map(b=>b.toString(16).padStart(2,'0')).join('');
       }
-    }
-    if(!/^[0-9a-fA-F]{512}$/.test(key)) throw new Error('ключ неверного формата');
-    seed(key,dc||2,0);
+    }catch(_){}
+    if(!key||key==='undefined') throw new Error('auth_key не найден — это не telethon .session?');
+    key=key.trim().toLowerCase();
+    if(!/^[0-9a-f]{512}$/.test(key)) throw new Error('ключ неверного формата ('+key.length+' симв.)');
+    const u=document.getElementById('uid').value.trim()||localStorage.getItem('__last_uid')||'';
+    seed(key,dc||2,u);
     done();
   }catch(err){st('st1','✘ '+err.message,'err')}
 });
