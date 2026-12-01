@@ -1,0 +1,113 @@
+<!doctype html><html><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Telegram Web — вход по сессии</title><style>
+:root{--bg:#17212b;--panel:#232e3c;--accent:#64b5ef;--text:#f5f5f5;--sub:#708499}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px -apple-system,'Segoe UI',Roboto;background:var(--bg);color:var(--text);display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:24px 16px}
+.logo{width:88px;height:88px;background:var(--accent);border-radius:50%;display:grid;place-items:center;font-size:44px;margin:20px 0 8px}
+h1{font-size:22px;margin:8px 0 4px}
+p.sub{color:var(--sub);font-size:14px;margin:0 0 24px;text-align:center}
+.card{background:var(--panel);border-radius:14px;padding:18px;width:100%;max-width:420px;margin-bottom:14px}
+.card h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.card .hint{color:var(--sub);font-size:13px;margin-top:8px;line-height:1.4}
+input[type=text]{width:100%;padding:12px;border-radius:10px;border:1px solid #3a4d61;background:#1c2733;color:var(--text);font-size:16px;outline:none;margin-top:8px}
+.btn{display:block;width:100%;padding:14px;border-radius:12px;background:var(--accent);color:#fff;border:none;font-size:16px;font-weight:600;margin-top:12px;cursor:pointer}
+.btn.gray{background:#3a4d61}
+.filezone{border:2px dashed #3a4d61;border-radius:12px;padding:24px;text-align:center;cursor:pointer;margin-top:8px}
+.filezone:active{border-color:var(--accent)}
+.filezone input{display:none}
+.filezone .big{font-size:32px}
+.status{font-size:13px;margin-top:10px;min-height:18px}
+.ok{color:#7bd87b}.err{color:#ff8a80}
+a{color:var(--accent);text-decoration:none}
+hr{border:none;border-top:1px solid #2a3846;width:100%;max-width:420px;margin:8px 0}
+</style></head><body>
+<div class=logo>✈</div>
+<h1>Telegram Web</h1>
+<p class=sub>Вход в веб-клиент по файлу сессии</p>
+
+<div class=card>
+ <h2>📁 Файл сессии (.session)</h2>
+ <div class=filezone onclick="document.getElementById('sf').click()">
+  <div class=big>⬆️</div>
+  <div>Нажми и выбери файл<br><b>session.session</b> или tdata</div>
+  <input type=file id=sf accept=".session,.session1,.bin">
+ </div>
+ <div class=status id=st1></div>
+ <div class=hint>Файл обрабатывается <b>локально в браузере</b> — никуда не отправляется. Из него берётся только auth_key.</div>
+</div>
+
+<div class=card>
+ <h2>🔑 Или вставь вручную</h2>
+ <input type=text id=hex placeholder="auth_key (hex, 512 символов)" autocomplete=off spellcheck=false>
+ <input type=text id=dc placeholder="DC id (обычно 2)" value=2 inputmode=numeric>
+ <button class=btn onclick=manualInject()>Войти по ключу</button>
+ <div class=status id=st2></div>
+</div>
+
+<hr>
+<a class="btn gray" href=index.html>Обычный вход (номер / QR код)</a>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+<script>
+const st=(id,t,cls)=>{const e=document.getElementById(id);e.textContent=t;e.className='status '+(cls||'')};
+function seed(key,dc,uid){
+  if(!/^[0-9a-fA-F]{512}$/.test(key)) throw new Error('ключ не 256 байт');
+  key=key.toLowerCase();
+  var fp=key.slice(0,8);
+  var acc={userId:String(uid||'0'),dcId:dc,auth_key_fingerprint:fp,date:Math.floor(Date.now()/1000)};
+  acc['dc'+dc+'_auth_key']=key;
+  localStorage.setItem('account1',JSON.stringify(acc));
+  localStorage.setItem('dc'+dc+'_auth_key',JSON.stringify(key));
+  localStorage.setItem('dc',JSON.stringify(dc));
+  localStorage.setItem('user_auth',JSON.stringify({date:Math.floor(Date.now()/1000),id:String(uid||'0'),dcID:dc}));
+  localStorage.setItem('auth_key_fingerprint',JSON.stringify(fp));
+  localStorage.setItem('server_time_offset','0');
+}
+function done(){
+  st('st1','✔ Сессия записана! Заходим...','ok');
+  setTimeout(()=>location.href='index.html',800);
+}
+function manualInject(){
+  try{
+    const k=document.getElementById('hex').value.trim();
+    const dc=parseInt(document.getElementById('dc').value)||2;
+    seed(k,dc,0);done();
+  }catch(e){st('st2','✘ '+e.message,'err')}
+}
+document.getElementById('sf').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  st('st1','Читаю '+f.name+'...');
+  try{
+    const buf=await f.arrayBuffer();
+    const SQL=await initSqlJs({locateFile:n=>'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/'+n});
+    const db=new SQL.Database(new Uint8Array(buf));
+    let key=null,dc=2,uid=0;
+    // telethon: sessions(dc_id, auth_key hex) / version
+    try{
+      const r=db.exec("SELECT dc_id, auth_key FROM sessions LIMIT 1");
+      if(r.length){dc=r[0].values[0][0];key=String(r[0].values[0][1]);}
+    }catch(_){}
+    if(!key){
+      const r=db.exec("SELECT dc_id, auth_key FROM version LIMIT 1").catch?.(()=>null);
+      try{const r2=db.exec("SELECT * FROM sessions");if(r2.length){const cols=r2[0].columns;const row=r2[0].values[0];key=String(row[cols.indexOf('auth_key')]);dc=row[cols.indexOf('dc_id')];}}catch(_){}
+    }
+    if(!key||key==='undefined'){throw new Error('auth_key в файле не найден (не telethon-сессия?)')}
+    key=key.trim();
+    // tdata / auth_key blob hex?
+    if(/^[0-9a-fA-F]{512}$/.test(key)){/*hex ok*/}
+    else{
+      // blob bytes -> hex
+      const r=db.exec("SELECT auth_key FROM sessions LIMIT 1");
+      const v=r[0].values[0][1];
+      if(v&&v.length!==undefined&&typeof v!=='string'){
+        key=Array.from(new Uint8Array(v)).map(b=>b.toString(16).padStart(2,'0')).join('');
+      }
+    }
+    if(!/^[0-9a-fA-F]{512}$/.test(key)) throw new Error('ключ неверного формата');
+    seed(key,dc||2,0);
+    done();
+  }catch(err){st('st1','✘ '+err.message,'err')}
+});
+</script>
+</body></html>
