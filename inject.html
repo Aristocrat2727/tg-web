@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset=utf-8><title>Session inject</title></head><body style="background:#17212b;color:#eee;font:16px -apple-system;display:grid;place-items:center;height:100vh;margin:0;text-align:center">
+<div><h2>Инжект сессии...</h2><p id=st>Пишу auth_key в localStorage</p><a href="index.html" id=go style="display:none;color:#64b5ef;font-size:20px">Войти в Telegram →</a></div>
+<script>(function(){
+  try {
+    var KEY = "1bfb7c684372a76a1bebeea300e11efc4d86556fbb8c8dbaf97ad29f03dae500dac8e032b6159e140a65d29eaa7ad31ab3c90c890d3aa629a0963959627ec034ac9876aa3c0ebf8a4cc1ebf92946ac27541c2404f9d4ac849dcf7c86dccd2f22a24e70dcba8c2b5c9a980b3fa5aeb7771ae12288cf7d286c5dc0428bd31f5c6e58647e4306e9c005997465d0f3d346396ae98ad2cd01cd46bed596bae1c0734e89790c4d0d664283f9383a5e8dc15de9c4745a8b39fe3bf528dbc8a4940af3de94e3fdd47ca65b56592525c941a66675adb6014140b1691d037e4435eb514a3cc97398c1bf756f50aca6e256fddab3696bba4d6113a85111aedb307d8fc59545"; var DC = 2; var UID = "8246370583";
+    var fp = KEY.slice(0, 8);
+    var marker = 'sess_' + fp;
+    if(!window.sessionStorage.getItem(marker)) {
+      window.sessionStorage.setItem(marker, '1');
+      var acc = {
+        userId: UID, dcId: DC,
+        auth_key_fingerprint: fp,
+        date: Math.floor(Date.now()/1000)
+      };
+      acc['dc' + DC + '_auth_key'] = KEY;
+      localStorage.setItem('account1', JSON.stringify(acc));
+      localStorage.setItem('dc' + DC + '_auth_key', JSON.stringify(KEY));
+      localStorage.setItem('dc', JSON.stringify(DC));
+      localStorage.setItem('user_auth', JSON.stringify({date: Math.floor(Date.now()/1000), id: UID, dcID: DC}));
+      localStorage.setItem('auth_key_fingerprint', JSON.stringify(fp));
+      console.log('[inject] seeded session uid=' + UID + ' dc=' + DC);
+    }
+    // вычищаем маркер после загрузки приложения? нет — оставим на вкладку
+  } catch(e) { console.error('[inject] failed', e); }
+})();</script>
+<script>
+setTimeout(function(){document.getElementById('st').textContent='Готово. Если не перебросило автоматически —';document.getElementById('go').style.display='inline';location.replace('index.html');},800);
+</script></body></html>
