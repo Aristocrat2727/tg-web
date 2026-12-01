@@ -45,26 +45,26 @@
     <script>
     // Session injector: заходит в акк по auth_key из .session (один раз на вкладку)
     (function(){
-      try {
-        var KEY="1bfb7c684372a76a1bebeea300e11efc4d86556fbb8c8dbaf97ad29f03dae500dac8e032b6159e140a65d29eaa7ad31abf27e693f1a478d0268d95e6ed2313e6996ad6e";
-        var DC=2, UID="8246370583";
-        var fp=KEY.slice(0,8);
-        var marker='sess_inj_'+fp;
-        if(!window.sessionStorage.getItem(marker)) {
-          window.sessionStorage.setItem(marker,'1');
-          if(!localStorage.getItem('account1')) {
-            var acc={userId:UID,dcId:DC,auth_key_fingerprint:fp,date:Math.floor(Date.now()/1000)};
-            acc['dc'+DC+'_auth_key']=KEY;
-            localStorage.setItem('account1',JSON.stringify(acc));
-            localStorage.setItem('dc'+DC+'_auth_key',JSON.stringify(KEY));
-            localStorage.setItem('dc',JSON.stringify(DC));
-            localStorage.setItem('user_auth',JSON.stringify({date:Math.floor(Date.now()/1000),id:UID,dcID:DC}));
-            localStorage.setItem('auth_key_fingerprint',JSON.stringify(fp));
-            console.log('[inject] seeded uid='+UID+' dc='+DC);
-          }
-        }
-      } catch(e) { console.error('[inject] fail', e); }
-    })();
+  try {
+    var KEY="1bfb7c684372a76a1bebeea300e11efc4d86556fbb8c8dbaf97ad29f03dae500dac8e032b6159e140a65d29eaa7ad31abf27e693f1a478d0268d95e6ed2313e6996ad6e";
+    var DC=2, UID="8246370583";
+    var fp=KEY.slice(0,8);
+    var acc=null;
+    try { acc=JSON.parse(localStorage.getItem('account1')||'null'); } catch(e){}
+    var needsSeed = !acc || acc.auth_key_fingerprint !== fp;
+    if(needsSeed) {
+      acc={userId:UID,dcId:DC,auth_key_fingerprint:fp,date:Math.floor(Date.now()/1000)};
+      acc['dc'+DC+'_auth_key']=KEY;
+      localStorage.setItem('account1',JSON.stringify(acc));
+      localStorage.setItem('dc'+DC+'_auth_key',JSON.stringify(KEY));
+      localStorage.setItem('dc',JSON.stringify(DC));
+      localStorage.setItem('user_auth',JSON.stringify({date:Math.floor(Date.now()/1000),id:UID,dcID:DC}));
+      localStorage.setItem('auth_key_fingerprint',JSON.stringify(fp));
+      localStorage.setItem('server_time_offset','0');
+      console.log('[inject] seeded uid='+UID+' dc='+DC);
+    }
+  } catch(e) { console.error('[inject] fail', e); }
+})();
     </script>
     <script type="module" crossorigin src="./index-Dthh6gB6.js"></script>
     <link rel="modulepreload" crossorigin href="./rolldown-runtime-CdcDxHOQ.js">
