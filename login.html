@@ -30,8 +30,8 @@ hr{border:none;border-top:1px solid #2a3846;width:100%;max-width:420px;margin:8p
  <h2>📁 Файл сессии (.session)</h2>
  <div class=filezone onclick="document.getElementById('sf').click()">
   <div class=big>⬆️</div>
-  <div>Нажми и выбери файл<br><b>session.session</b> или tdata</div>
-  <input type=file id=sf accept=".session,.session1,.bin">
+  <div>Нажми и выбери файл<br><b>session.session</b>, .zip (tdata)</div>
+  <input type=file id=sf accept=".session,.zip,.bin">
  </div>
  <div class=status id=st1></div>
  <div class=hint>Файл обрабатывается <b>локально в браузере</b> — никуда не отправляется. Из него берётся только auth_key.</div>
@@ -80,13 +80,56 @@ function manualInject(){
     seed(k,dc,u);done();
   }catch(e){st('st2','✘ '+e.message,'err')}
 }
+// minimal ZIP reader (store/deflate) to pull .session entries out of an archive
+async function extractSessionFromZip(buf){
+  const dv=new DataView(buf); const u8=new Uint8Array(buf);
+  // find End of Central Directory
+  let eocd=-1;
+  for(let i=u8.length-22;i>=Math.max(0,u8.length-66000);i--){
+    if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}
+  }
+  if(eocd<0) throw new Error('Не ZIP-архив (нет EOCD)');
+  const count=dv.getUint16(eocd+10,true);
+  let ptr=dv.getUint32(eocd+16,true);
+  const entries=[];
+  for(let i=0;i<count;i++){
+    const method=dv.getUint16(ptr+10,true);
+    const csize=dv.getUint32(ptr+20,true);
+    const nameLen=dv.getUint16(ptr+28,true);
+    const extraLen=dv.getUint16(ptr+30,true);
+    const commLen=dv.getUint16(ptr+32,true);
+    const lho=dv.getUint32(ptr+42,true);
+    const name=new TextDecoder().decode(u8.subarray(ptr+46,ptr+46+nameLen));
+    // local header: name/extra lengths there can differ
+    const lNameLen=dv.getUint16(lho+26,true);
+    const lExtraLen=dv.getUint16(lho+28,true);
+    const dataStart=lho+30+lNameLen+lExtraLen;
+    entries.push({name,method,csize,dataStart});
+    ptr+=46+nameLen+extraLen+commLen;
+  }
+  // ищем .session файлы (или tdata-сессии)
+  const candidates=entries.filter(en=>/\.session$/i.test(en.name)||/(^|\/)session\.(session|bin)/i.test(en.name));
+  const pick=candidates[0]||entries[0];
+  const raw=u8.subarray(pick.dataStart,pick.dataStart+pick.csize);
+  if(pick.method===0) return raw; // stored
+  // deflate
+  const ds=new DecompressionStream('deflate-raw');
+  const stream=new Blob([raw]).stream().pipeThrough(ds);
+  const out=await new Response(stream).arrayBuffer();
+  return new Uint8Array(out);
+}
 document.getElementById('sf').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
   st('st1','Читаю '+f.name+'...');
   try{
-    const buf=await f.arrayBuffer();
+    let buf=await f.arrayBuffer();
     const SQL=await initSqlJs({locateFile:n=>'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/'+n});
-    const db=new SQL.Database(new Uint8Array(buf));
+    let bytes=new Uint8Array(buf);
+    if(/\.zip$/i.test(f.name)){
+      st('st1','В архиве — ищу .session...');
+      bytes=await extractSessionFromZip(buf);
+    }
+    const db=new SQL.Database(bytes);
     let key=null,dc=2;
     try{
       const r=db.exec("SELECT dc_id, auth_key FROM sessions LIMIT 1");
