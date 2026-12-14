@@ -205,35 +205,39 @@ document.getElementById('sf').addEventListener('change',async e=>{
     }
     const db=new SQL.Database(bytes);
     let key=null,dc=2,userId=null,schema='';
-    try{
+    // определить схему по КОЛОНКАМ, не по запросу (общие колонки обманывают)
+    let cols=[];
+    try{ const ti=db.exec("PRAGMA table_info(sessions)"); if(ti.length) cols=ti[0].values.map(v=>String(v[1])); }catch(_){}
+    const isPyrogram = cols.includes('user_id') && cols.includes('test_mode');
+    const isTelethon = cols.includes('server_address') && cols.includes('takeout_id');
+    if(isPyrogram){
+      schema='pyrogram';
+      const r2=db.exec("SELECT dc_id, auth_key, user_id FROM sessions LIMIT 1");
+      if(r2.length&&r2[0].values.length){
+        dc=r2[0].values[0][0]||2;
+        const v=r2[0].values[0][1];
+        if(typeof v==='string') key=v;
+        else if(v) key=Array.from(new Uint8Array(v)).map(b=>b.toString(16).padStart(2,'0')).join('');
+        const u=r2[0].values[0][2];
+        if(u&&u>0) userId=String(u);
+      }
+    } else if(isTelethon){
+      schema='telethon';
       const r=db.exec("SELECT dc_id, auth_key FROM sessions LIMIT 1");
       if(r.length&&r[0].values.length){
         dc=r[0].values[0][0]||2;
         const v=r[0].values[0][1];
         if(typeof v==='string') key=v;
         else if(v) key=Array.from(new Uint8Array(v)).map(b=>b.toString(16).padStart(2,'0')).join('');
-        schema='telethon';
       }
-    }catch(_){}
-    if(!key){
-      try{
-        const r2=db.exec("SELECT dc_id, auth_key, user_id FROM sessions LIMIT 1");
-        if(r2.length&&r2[0].values.length){
-          dc=r2[0].values[0][0]||2;
-          const v=r2[0].values[0][1];
-          if(typeof v==='string') key=v;
-          else if(v) key=Array.from(new Uint8Array(v)).map(b=>b.toString(16).padStart(2,'0')).join('');
-          const u=r2[0].values[0][2];
-          if(u&&u>0) userId=String(u);
-          schema='pyrogram';
-        }
-      }catch(_){}
+    } else {
+      throw new Error('Схема sessions не распознана (не telethon/pyrogram)');
     }
-    if(!key||key==='undefined') throw new Error('auth_key не найден — это не telethon/pyrogram .session?');
+    if(!key||key==='undefined') throw new Error('auth_key не найден в файле');
     key=key.trim().toLowerCase();
     if(!/^[0-9a-f]{512}$/.test(key)) throw new Error('ключ неверного формата ('+key.length+' симв.)');
     if(schema==='telethon'){
-      throw new Error('Это Telethon-сессия (без user_id). Для входа без ID используй главную страницу login.html, или вводи ключ+ID вручную');
+      throw new Error('Это Telethon-сессия (без user_id внутри). Используй главную страницу login.html или вводи ключ+ID вручную');
     }
     const u=String(userId||'');
     const name=(f.name||'').replace(/\.(session|zip)$/i,'');
